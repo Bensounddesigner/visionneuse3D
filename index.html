@@ -1,0 +1,1664 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D Asset Viewer</title>
+<style>
+  :root{
+    --panel: rgba(22,24,28,.86); --border: rgba(255,255,255,.08); --text:#e8e9ec; --muted:#9097a3;
+    --accent:#5aa9ff; --accent-2:#2f6fbd; --btn:#2a2e35; --btn-h:#353a43;
+    --bg1:#3a3f47; --bg2:#121316;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#0e0f11;color:var(--text);
+    font:13px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  #stage{position:fixed;inset:0;background:radial-gradient(circle at 50% 40%,var(--bg1),var(--bg2))}
+  #stage.checker{background:repeating-conic-gradient(#2a2a2a 0 25%,#1e1e1e 0 50%) 0 0/24px 24px}
+  #stage canvas{display:block;width:100%;height:100%;outline:none}
+
+  /* Barre du haut */
+  #topbar{position:fixed;top:12px;left:12px;display:flex;gap:6px;align-items:center;z-index:5}
+  .brand{font-weight:600;letter-spacing:.02em;padding:7px 12px;background:var(--panel);border:1px solid var(--border);
+    border-radius:8px;backdrop-filter:blur(10px)}
+  button,select,input[type=color]{font:inherit;color:var(--text)}
+  button{background:var(--btn);border:1px solid var(--border);border-radius:7px;padding:6px 10px;cursor:pointer;transition:background .15s}
+  button:hover{background:var(--btn-h)}
+  button.on{background:var(--accent-2);border-color:var(--accent)}
+  button:disabled{opacity:.45;cursor:default}
+  .btns{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  input[type=text]{flex:1;min-width:0;background:var(--btn);border:1px solid var(--border);border-radius:6px;padding:4px 7px;color:var(--text);font:inherit}
+  .tb button{background:var(--panel);backdrop-filter:blur(10px)}
+  select{background:var(--btn);border:1px solid var(--border);border-radius:6px;padding:4px 6px;width:100%}
+  input[type=color]{width:34px;height:24px;border:1px solid var(--border);border-radius:5px;background:none;padding:0;cursor:pointer}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+
+  /* Panneau */
+  #panel{position:fixed;top:12px;right:12px;bottom:12px;width:280px;background:var(--panel);border:1px solid var(--border);
+    border-radius:12px;backdrop-filter:blur(12px);overflow-y:auto;z-index:5;padding:4px 0}
+  #panel::-webkit-scrollbar{width:6px}#panel::-webkit-scrollbar-thumb{background:#444;border-radius:3px}
+  #slots{display:grid;gap:5px}
+  .slot{display:grid;grid-template-columns:32px 1fr auto auto;gap:7px;align-items:center;padding:3px;border-radius:7px;border:1px solid transparent}
+  .slot canvas{width:32px;height:32px;border-radius:5px;border:1px solid var(--border);
+    background:repeating-conic-gradient(#2a2d33 0 25%,#202227 0 50%) 0 0/8px 8px}
+  .slot span{color:var(--muted);font-size:12px;line-height:1.2}
+  .slot.has span{color:var(--text)}
+  .slot button{padding:3px 8px;font-size:11.5px}
+  .slot:not(.has) [data-act=clear]{visibility:hidden}
+  .slot.over{border-color:var(--accent);background:rgba(90,169,255,.08)}
+  #packBox{display:grid;gap:6px;padding:8px;border:1px solid var(--border);border-radius:8px;background:rgba(255,255,255,.02)}
+  #packBox[hidden]{display:none}
+  #packRows{display:grid;gap:5px}
+  .pack{display:grid;grid-template-columns:32px 12px 1fr 34px;gap:7px;align-items:center}
+  .pack canvas{width:32px;height:32px;border-radius:5px;border:1px solid var(--border);image-rendering:pixelated}
+  .pack b{color:var(--muted);font-size:12px}
+  .pack .v{flex:none;font-size:11.5px}
+  details{border-bottom:1px solid var(--border);padding:0 14px}
+  details:last-child{border-bottom:0}
+  summary{cursor:pointer;padding:10px 0;font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#c9ccd3;list-style:none}
+  summary::-webkit-details-marker{display:none}
+  summary::before{content:"▸";display:inline-block;width:14px;color:var(--muted);transition:transform .15s}
+  details[open] summary::before{transform:rotate(90deg)}
+  .body{padding:0 0 12px;display:grid;gap:9px}
+  .row{display:flex;align-items:center;gap:8px}
+  .row label{flex:0 0 92px;color:var(--muted)}
+  .row .v{flex:0 0 38px;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+  .grid button{padding:6px 4px;font-size:12px}
+  .check{display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--muted)}
+  .check input{accent-color:var(--accent)}
+  .stats{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;font-variant-numeric:tabular-nums}
+  .stats span:nth-child(odd){color:var(--muted)}
+  .stats span:nth-child(even){text-align:right}
+  .muted{color:var(--muted);font-size:12px}
+
+  /* Zone de dépôt */
+  #drop{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:3}
+  #drop .card{text-align:center;padding:34px 44px;border:2px dashed rgba(255,255,255,.18);border-radius:16px;
+    background:rgba(0,0,0,.25);pointer-events:auto}
+  #drop h2{margin:0 0 6px;font-weight:600}
+  #drop.hidden{display:none}
+  body.dragging #stage::after{content:"Drop to load";position:fixed;inset:16px;border:3px dashed var(--accent);
+    border-radius:18px;display:flex;align-items:center;justify-content:center;font-size:22px;background:rgba(90,169,255,.08);z-index:20}
+
+  /* Titre de présentation */
+  #title{position:fixed;left:32px;bottom:28px;z-index:4;max-width:60vw;text-shadow:0 2px 12px rgba(0,0,0,.5)}
+  #title .name{font-size:30px;font-weight:650;letter-spacing:.01em;outline:none}
+  #title .sub{font-size:15px;color:#c7cbd2;outline:none;margin-top:2px}
+  #title [contenteditable]:focus{background:rgba(255,255,255,.06);border-radius:4px}
+  #title.hidden{display:none}
+
+  #hints{position:fixed;left:50%;transform:translateX(-50%);bottom:10px;color:var(--muted);font-size:11.5px;z-index:4;
+    background:rgba(0,0,0,.3);padding:4px 10px;border-radius:6px;white-space:nowrap}
+  kbd{background:#2b2f36;border:1px solid #3a3f48;border-radius:4px;padding:0 4px;font:11px ui-monospace,monospace;color:#d6d9de}
+
+  #toast{position:fixed;top:16px;left:50%;transform:translateX(-50%) translateY(-80px);background:var(--panel);border:1px solid var(--border);
+    padding:8px 14px;border-radius:8px;z-index:30;transition:transform .25s;backdrop-filter:blur(10px)}
+  #toast.show{transform:translateX(-50%) translateY(0)}
+  #loader{position:fixed;inset:0;display:none;align-items:center;justify-content:center;z-index:25;background:rgba(0,0,0,.35)}
+  #loader.show{display:flex}
+  #loader div{width:42px;height:42px;border:3px solid rgba(255,255,255,.2);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  #stage.recording canvas{object-fit:contain}
+  body.rec::after{content:"\25CF  REC";position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:30;
+    color:#ff6b6b;font-weight:700;letter-spacing:.08em;background:rgba(0,0,0,.55);padding:5px 12px;border-radius:7px}
+  body.presenting #panel, body.presenting #topbar, body.presenting #hints{display:none}
+  body.presenting #title [contenteditable]{pointer-events:none}
+
+  @media (max-width:720px){
+    #panel{top:auto;left:8px;right:8px;width:auto;height:42vh}
+    #hints{display:none}
+    #title{left:16px;bottom:calc(42vh + 24px)}
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "mp4-muxer": "./lib/mp4-muxer/mp4-muxer.js",
+  "three": "./lib/three/build/three.module.js",
+  "three/addons/": "./lib/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="stage"></div>
+
+<div id="topbar" class="tb">
+  <div class="brand">3D Asset Viewer</div>
+  <button id="btnOpen" title="Open files (O)">Open…</button>
+  <button id="btnDemo">Demo</button>
+  <button id="btnPresent" title="Presentation mode (H)">Present</button>
+  <button id="btnFull" title="Fullscreen">Fullscreen</button>
+  <input type="file" id="fileInput" multiple hidden
+    accept=".glb,.gltf,.bin,.fbx,.obj,.mtl,.stl,.ply,.usdz,.dae,.3ds,.3mf,.wrl,.hdr,.exr,.png,.jpg,.jpeg,.webp,.bmp,.gif,.ktx2,.tga">
+</div>
+
+<div id="drop"><div class="card">
+  <h2>Drop a 3D asset here</h2>
+  <div class="muted">GLB · GLTF · FBX · OBJ (+ MTL) · DAE · 3DS · 3MF · STL · PLY · USDZ · WRL</div>
+  <div class="muted">Drop the model together with its textures (or the whole folder)</div>
+  <div class="muted" style="margin-top:4px">Drop an .hdr / .exr file to change the lighting</div>
+  <div style="margin-top:14px;display:flex;gap:8px;justify-content:center">
+    <button id="dropOpen">Browse…</button><button id="dropDemo">Load demo</button>
+  </div>
+</div></div>
+
+<div id="title" class="hidden">
+  <div class="name" contenteditable spellcheck="false">Asset</div>
+  <div class="sub" contenteditable spellcheck="false">Click to edit the subtitle</div>
+</div>
+
+<aside id="panel">
+  <details open><summary>Display</summary><div class="body">
+    <div class="grid" id="modes">
+      <button data-mode="lit" class="on">Shaded</button>
+      <button data-mode="clay">Clay</button>
+      <button data-mode="normal">Normals</button>
+      <button data-mode="wire">Wireframe</button>
+      <button data-mode="litwire">Shaded+wire</button>
+      <button data-mode="uv">UV</button>
+      <button data-mode="quad" title="Clay with quad edges (Q)">Quads</button>
+      <button data-mode="litquad" title="Materials with quad edges">Shaded+quads</button>
+      <button data-mode="quadwire" title="Quad edges only">Quad wire</button>
+    </div>
+    <div class="muted">Quad views rebuild quads from the triangulated mesh, so n-gons and very skewed quads can show a diagonal.</div>
+  </div></details>
+
+  <details open id="matSec" hidden><summary>Materials &amp; textures</summary><div class="body">
+    <div class="row"><label>Material</label><select id="matSel"></select></div>
+    <div class="muted">Double-click the model to pick its material. Drop texture files on the viewport to assign them by name (BaseColor, Normal, Roughness, Metallic, AO…), or drop one on a slot below.</div>
+    <div id="slots"></div>
+    <div id="packBox" hidden>
+      <div><b>Packed map channels</b><div class="muted" id="packName"></div></div>
+      <div id="packRows"></div>
+      <div class="muted" id="packNote"></div>
+    </div>
+    <div class="row"><label>Tint</label><input type="color" id="matColor" value="#ffffff"></div>
+    <div class="row"><label>Roughness</label><input type="range" id="matRough" min="0" max="1" step="0.01" value="1"><span class="v" id="matRoughV">1.00</span></div>
+    <div class="row"><label>Metalness</label><input type="range" id="matMetal" min="0" max="1" step="0.01" value="0"><span class="v" id="matMetalV">0.00</span></div>
+    <div class="row"><label>Normal</label><input type="range" id="matNormal" min="0" max="3" step="0.05" value="1"><span class="v" id="matNormalV">1.00</span></div>
+    <div class="row"><label>Emissive tint</label><input type="color" id="matEmitColor" value="#000000"><span class="muted" id="matEmitHint"></span></div>
+    <div class="row"><label>Emissive int.</label><input type="range" id="matEmit" min="0" max="20" step="0.1" value="1"><span class="v" id="matEmitV">1.0</span></div>
+    <div class="row"><label>UV tiling</label><input type="range" id="matTile" min="0.1" max="20" step="0.1" value="1"><span class="v" id="matTileV">1.0</span></div>
+    <label class="check"><input type="checkbox" id="matFlipG"> DirectX normal map (flip green)</label>
+    <div class="muted">Normal, roughness, metal, AO and height maps are read exactly as stored (16-bit PNG included), without browser colour correction. Normal maps use MikkTSpace tangents, like Substance, Houdini, Blender and Unreal bakes.</div>
+    <label class="check"><input type="checkbox" id="matFlipV"> Flip textures vertically</label>
+    <input type="file" id="texInput" hidden accept=".png,.jpg,.jpeg,.webp,.bmp,.gif,.tga">
+  </div></details>
+
+  <details open><summary>Lighting</summary><div class="body">
+    <div class="row"><label>Environment</label>
+      <select id="envSel">
+        <option value="room">Studio (built-in)</option>
+        <option value="ph:studio_small_09">Photo studio</option>
+        <option value="ph:brown_photostudio_02">Warm studio</option>
+        <option value="ph:venice_sunset">Sunset</option>
+        <option value="ph:kloofendal_48d_partly_cloudy_puresky">Outdoor sky</option>
+        <option value="ph:empty_warehouse_01">Warehouse</option>
+        <option value="custom" disabled>Custom HDRI</option>
+      </select></div>
+    <div class="row"><label>Env. intensity</label><input type="range" id="envInt" min="0" max="3" step="0.05" value="1"><span class="v" id="envIntV">1.00</span></div>
+    <div class="row"><label>Env. rotation</label><input type="range" id="envRot" min="0" max="360" step="1" value="0"><span class="v" id="envRotV">0°</span></div>
+    <div class="row"><label>Key light</label><input type="range" id="keyInt" min="0" max="6" step="0.1" value="1.5"><span class="v" id="keyIntV">1.5</span></div>
+    <div class="row"><label>Exposure</label><input type="range" id="expo" min="0.1" max="3" step="0.05" value="1"><span class="v" id="expoV">1.00</span></div>
+    <div class="row"><label>Tone mapping</label>
+      <select id="tmSel"><option value="aces">ACES Filmic</option><option value="agx">AgX</option><option value="neutral" selected>Khronos Neutral</option><option value="none">None</option></select></div>
+    <div class="muted">Tip: drop an .hdr or .exr file onto the viewport.</div>
+  </div></details>
+
+  <details open><summary>Background</summary><div class="body">
+    <div class="grid" id="bgModes">
+      <button data-bg="gradient" class="on">Gradient</button>
+      <button data-bg="solid">Solid</button>
+      <button data-bg="env">Env.</button>
+      <button data-bg="transparent">Transp.</button>
+    </div>
+    <div class="row"><label>Colors</label><input type="color" id="bg1" value="#3a3f47"><input type="color" id="bg2" value="#121316"></div>
+    <div class="row"><label>Env. blur</label><input type="range" id="bgBlur" min="0" max="1" step="0.01" value="0.5"><span class="v" id="bgBlurV">0.50</span></div>
+  </div></details>
+
+  <details open><summary>Ground</summary><div class="body">
+    <label class="check"><input type="checkbox" id="shadowChk" checked> Drop shadow</label>
+    <div class="row"><label>Shadow opacity</label><input type="range" id="shadowOp" min="0" max="1" step="0.01" value="0.4"><span class="v" id="shadowOpV">0.40</span></div>
+    <label class="check"><input type="checkbox" id="gridChk"> Grid</label>
+  </div></details>
+
+  <details open><summary>Turntable</summary><div class="body">
+    <label class="check"><input type="checkbox" id="ttChk"> Auto-rotate <span class="muted">(Space)</span></label>
+    <div class="row"><label>Speed</label><input type="range" id="ttSpeed" min="-60" max="60" step="1" value="20"><span class="v" id="ttSpeedV">20°/s</span></div>
+  </div></details>
+
+  <details open><summary>Camera</summary><div class="body">
+    <div class="grid">
+      <button data-view="persp">3/4</button><button data-view="front">Front</button><button data-view="back">Back</button>
+      <button data-view="left">Left</button><button data-view="right">Right</button><button data-view="top">Top</button>
+    </div>
+    <div class="row"><label>Field of view</label><input type="range" id="fov" min="10" max="90" step="1" value="35"><span class="v" id="fovV">35°</span></div>
+    <button id="btnFrame">Frame asset (F)</button>
+  </div></details>
+
+  <details id="animSec" open hidden><summary>Animation</summary><div class="body">
+    <select id="clipSel"></select>
+    <div class="row"><button id="btnPlay" style="flex:1">Pause</button></div>
+    <div class="row"><label>Speed</label><input type="range" id="animSpeed" min="0" max="2" step="0.05" value="1"><span class="v" id="animSpeedV">1.00</span></div>
+  </div></details>
+
+  <details open><summary>Presentation</summary><div class="body">
+    <label class="check"><input type="checkbox" id="titleChk" checked> Show title</label>
+    <div class="muted">Click the title or subtitle to edit it.</div>
+  </div></details>
+
+  <details open><summary>Screenshot</summary><div class="body">
+    <div class="row"><label>Resolution</label>
+      <select id="shotScale"><option value="1">×1 (screen)</option><option value="2" selected>×2</option><option value="4">×4</option></select></div>
+    <div class="row"><label>Quality</label><select id="shotQuality"><option value="1">Standard</option><option value="2" selected>High · 2× supersampling</option><option value="4">Ultra · 4× supersampling</option></select></div>
+    <label class="check"><input type="checkbox" id="shotTitle"> Include title</label>
+    <div class="row"><label>File name</label><input type="text" id="shotName" placeholder="automatic" spellcheck="false"></div>
+    <div class="btns"><button id="btnShot" title="Save to your downloads (P)">Save PNG (P)</button><button id="btnShotAs" title="Choose the folder and file name">Save as…</button></div>
+  </div></details>
+
+  <details open><summary>Turntable video</summary><div class="body">
+    <div class="row"><label>Format</label>
+      <select id="vidFmt"><option value="1920x1080" selected>16:9 · 1920×1080</option><option value="1080x1080">1:1 · 1080×1080</option><option value="1080x1920">9:16 · 1080×1920</option><option value="3840x2160">16:9 · 3840×2160 (4K)</option></select></div>
+    <div class="row"><label>Quality</label><select id="vidQuality"><option value="1">Standard</option><option value="2" selected>High · 2× supersampling</option><option value="3">Ultra · 3× supersampling</option></select></div>
+    <div class="row"><label>Frame rate</label><select id="vidFps"><option value="30">30 fps</option><option value="60" selected>60 fps</option></select></div>
+    <div class="row"><label>Duration</label>
+      <select id="vidDur"><option value="6">6 s</option><option value="10" selected>10 s</option><option value="15">15 s</option><option value="20">20 s</option></select></div>
+    <div class="row"><label>Direction</label>
+      <select id="vidDir"><option value="1">Counter-clockwise</option><option value="-1">Clockwise</option></select></div>
+    <label class="check"><input type="checkbox" id="vidTitle" checked> Include title</label>
+    <div class="row"><label>File name</label><input type="text" id="vidName" placeholder="automatic" spellcheck="false"></div>
+    <div class="btns"><button id="btnRec" title="Record and save to your downloads (R)">Record (R)</button><button id="btnRecAs" title="Choose where to save, then record">Record &amp; save as…</button></div>
+    <div class="muted">One full turn rendered frame by frame (no dropped frames, seamless loop), saved as MP4. High and Ultra take longer to render than the video lasts. Ready for Canva or PowerPoint.</div>
+  </div></details>
+
+  <details open><summary>Info</summary><div class="body">
+    <div class="stats" id="stats"><span>No asset loaded</span><span></span></div>
+  </div></details>
+</aside>
+
+<div id="hints">
+  <kbd>Left drag</kbd> orbit · <kbd>Right drag</kbd> pan · <kbd>Wheel</kbd> zoom · <kbd>F</kbd> frame · <kbd>Space</kbd> turntable ·
+  <kbd>1-6</kbd> views · <kbd>Q</kbd> quads · <kbd>H</kbd> hide interface · <kbd>P</kbd> screenshot · <kbd>R</kbd> video
+</div>
+<div id="toast"></div>
+<div id="loader"><div></div></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { PLYLoader } from 'three/addons/loaders/PLYLoader.js';
+import { USDZLoader } from 'three/addons/loaders/USDZLoader.js';
+import { ColladaLoader } from 'three/addons/loaders/ColladaLoader.js';
+import { TDSLoader } from 'three/addons/loaders/TDSLoader.js';
+import { ThreeMFLoader } from 'three/addons/loaders/3MFLoader.js';
+import { VRMLLoader } from 'three/addons/loaders/VRMLLoader.js';
+import { TGALoader } from 'three/addons/loaders/TGALoader.js';
+import { computeMikkTSpaceTangents } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const $ = s => document.querySelector(s);
+const CDN = './lib/three/examples/jsm/libs/';
+
+/* ---------- Rendu ---------- */
+const stage = $('#stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 1000);
+camera.position.set(3, 2, 3);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.addEventListener('start', () => { camAnim = null; });
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+const roomEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+let envTex = roomEnv;
+scene.environment = envTex;
+
+const keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.bias = -0.0005;
+scene.add(keyLight, keyLight.target);
+const keyDir = new THREE.Vector3(0.6, 1.2, 0.8).normalize();
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.4 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+let grid = null;
+
+const modelRoot = new THREE.Group();
+scene.add(modelRoot);
+let model = null, modelRadius = 1, modelTarget = new THREE.Vector3(0, 0.5, 0);
+let mixer = null, clips = [], currentAction = null, playing = true;
+const blobUrls = [];
+
+/* ---------- Matériaux de visualisation ---------- */
+function makeChecker() {
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const g = c.getContext('2d'); const n = 8, s = 512 / n;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    g.fillStyle = (x + y) % 2 ? '#e9e9e9' : `hsl(${(x * 45 + y * 20) % 360} 55% 50%)`;
+    g.fillRect(x * s, y * s, s, s);
+    g.fillStyle = (x + y) % 2 ? '#555' : '#fff'; g.font = 'bold 18px sans-serif';
+    g.fillText(String.fromCharCode(65 + x) + (n - y), x * s + 8, y * s + 24);
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+  return t;
+}
+const viewMats = {
+  clay: new THREE.MeshStandardMaterial({ color: 0xbdbdbd, roughness: 0.65, metalness: 0 }),
+  wire: new THREE.MeshBasicMaterial({ color: 0x9fd0ff, wireframe: true }),
+  normal: new THREE.MeshNormalMaterial(),
+  uv: new THREE.MeshStandardMaterial({ map: makeChecker(), roughness: 0.8 }),
+};
+const wireOverlayMat = new THREE.MeshBasicMaterial({ color: 0x000000, wireframe: true, transparent: true, opacity: 0.35, depthTest: true,
+  polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+/* Quad topology: meshes are triangulated on import, so quads are rebuilt by pairing triangles
+   and the shared diagonal is hidden in the shader (barycentric edge drawing). */
+const QUAD_MODES = { quad: true, quadwire: true, litquad: true };
+function quadify(mat, kind, lineColor, lineOpacity) {
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uLine = { value: new THREE.Vector3(...lineColor) };
+    sh.uniforms.uLineOpacity = { value: lineOpacity };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 bary;\nattribute vec3 qhide;\nvarying vec3 vBary;\nvarying vec3 vHide;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBary = bary; vHide = qhide;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vBary; varying vec3 vHide; uniform vec3 uLine; uniform float uLineOpacity;
+float quadEdge() { vec3 w = fwidth(vBary); vec3 a = smoothstep(vec3(0.0), w * 1.4, vBary + vHide); return 1.0 - min(min(a.x, a.y), a.z); }`)
+      .replace('#include <dithering_fragment>', kind === 'lines'
+        ? '#include <dithering_fragment>\n{ float e = quadEdge(); if (e < 0.02) discard; gl_FragColor = vec4(uLine, e * uLineOpacity); }'
+        : '#include <dithering_fragment>\ngl_FragColor.rgb = mix(gl_FragColor.rgb, uLine, quadEdge() * uLineOpacity);');
+  };
+  mat.customProgramCacheKey = () => 'quad-' + kind;
+  return mat;
+}
+const quadMats = {
+  quad: quadify(new THREE.MeshStandardMaterial({ color: 0xbdbdbd, roughness: 0.65, metalness: 0 }), 'shade', [0.08, 0.09, 0.11], 0.9),
+  quadwire: quadify(new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false }), 'lines', [0.62, 0.82, 1.0], 1),
+  overlay: quadify(new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 'lines', [0, 0, 0], 0.6),
+};
+
+function buildQuadGeometry(geo) {
+  const pos = geo.attributes.position, idx = geo.index;
+  const triCount = Math.floor((idx ? idx.count : pos.count) / 3);
+  // 1. Weld vertices that share a position (UV and normal seams split them)
+  if (!geo.boundingBox) geo.computeBoundingBox();
+  const q = 1e5 / (geo.boundingBox.getSize(new THREE.Vector3()).length() || 1);
+  const weld = new Int32Array(pos.count), seen = new Map();
+  for (let i = 0; i < pos.count; i++) {
+    const k = Math.round(pos.getX(i) * q) + ',' + Math.round(pos.getY(i) * q) + ',' + Math.round(pos.getZ(i) * q);
+    const w = seen.get(k);
+    if (w === undefined) { seen.set(k, i); weld[i] = i; } else weld[i] = w;
+  }
+  const T = new Int32Array(triCount * 3);
+  for (let i = 0; i < triCount * 3; i++) T[i] = weld[idx ? idx.getX(i) : i];
+  // 2. Face normals and edge lengths (edge e goes from corner e to corner e+1)
+  const N = new Float32Array(triCount * 3), L = new Float32Array(triCount * 3);
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), u = new THREE.Vector3(), v = new THREE.Vector3();
+  for (let t = 0; t < triCount; t++) {
+    a.fromBufferAttribute(pos, T[3 * t]); b.fromBufferAttribute(pos, T[3 * t + 1]); c.fromBufferAttribute(pos, T[3 * t + 2]);
+    L[3 * t] = a.distanceTo(b); L[3 * t + 1] = b.distanceTo(c); L[3 * t + 2] = c.distanceTo(a);
+    u.subVectors(b, a).cross(v.subVectors(c, a)).normalize();
+    N[3 * t] = u.x; N[3 * t + 1] = u.y; N[3 * t + 2] = u.z;
+  }
+  // 3. Edge -> triangles
+  const nv = pos.count, edges = new Map();
+  const ek = (p, r) => p < r ? p * nv + r : r * nv + p;
+  for (let t = 0; t < triCount; t++) for (let e = 0; e < 3; e++) {
+    const key = ek(T[3 * t + e], T[3 * t + (e + 1) % 3]);
+    const l = edges.get(key); if (l) l.push(t); else edges.set(key, [t]);
+  }
+  const neighbor = (t, e) => { const l = edges.get(ek(T[3 * t + e], T[3 * t + (e + 1) % 3])); return l && l.length === 2 ? (l[0] === t ? l[1] : l[0]) : -1; };
+  const edgeOf = (t, o) => { for (let e = 0; e < 3; e++) if (neighbor(t, e) === o) return e; return -1; };
+  const longest = (t, e) => L[3 * t + e] >= 0.98 * Math.max(L[3 * t + (e + 1) % 3], L[3 * t + (e + 2) % 3]);
+  const dot = (t, o) => N[3 * t] * N[3 * o] + N[3 * t + 1] * N[3 * o + 1] + N[3 * t + 2] * N[3 * o + 2];
+  const hide = new Int8Array(triCount).fill(-1);
+  let quads = 0;
+  // Pass 1: consecutive triangles, which is how most exporters split a quad
+  for (let t = 0; t + 1 < triCount; t++) {
+    if (hide[t] >= 0 || hide[t + 1] >= 0) continue;
+    const et = edgeOf(t, t + 1); if (et < 0) continue;
+    const eo = edgeOf(t + 1, t);
+    if (dot(t, t + 1) > 0.7 && (longest(t, et) || longest(t + 1, eo))) { hide[t] = et; hide[t + 1] = eo; quads++; t++; }
+  }
+  // Pass 2: remaining triangles, paired across an edge that is the longest of both (the quad's diagonal)
+  for (let t = 0; t < triCount; t++) {
+    if (hide[t] >= 0) continue;
+    for (let e = 0; e < 3; e++) {
+      if (!longest(t, e)) continue;
+      const o = neighbor(t, e); if (o < 0 || hide[o] >= 0) continue;
+      const eo = edgeOf(o, t);
+      if (longest(o, eo) && dot(t, o) > 0.85) { hide[t] = e; hide[o] = eo; quads++; break; }
+    }
+  }
+  // 4. Non-indexed copy with barycentric coordinates and a per-triangle "hidden edge" mask
+  const out = idx ? geo.toNonIndexed() : geo.clone();
+  const bary = new Float32Array(triCount * 9), qh = new Float32Array(triCount * 9);
+  for (let t = 0; t < triCount; t++) for (let k = 0; k < 3; k++) {
+    bary[9 * t + 3 * k + k] = 1;
+    if (hide[t] >= 0) qh[9 * t + 3 * k + (hide[t] + 2) % 3] = 1; // the edge opposite corner (e+2) is edge e
+  }
+  out.setAttribute('bary', new THREE.BufferAttribute(bary, 3));
+  out.setAttribute('qhide', new THREE.BufferAttribute(qh, 3));
+  out.userData.quads = quads; out.userData.tris = triCount - 2 * quads;
+  return out;
+}
+
+let viewMode = 'lit';
+const origMats = new Map(), origGeos = new Map(), quadGeos = new Map();
+function getQuadGeo(g) { if (!quadGeos.has(g)) quadGeos.set(g, buildQuadGeometry(g)); return quadGeos.get(g); }
+
+function applyViewMode() {
+  if (!model) return;
+  const quadMode = !!QUAD_MODES[viewMode];
+  let quads = 0, tris = 0;
+  model.traverse(o => {
+    if (!o.isMesh) return;
+    if (!origMats.has(o)) origMats.set(o, o.material);
+    if (!origGeos.has(o)) origGeos.set(o, o.geometry);
+    const orig = origMats.get(o), og = origGeos.get(o);
+    o.geometry = quadMode ? getQuadGeo(og) : og;
+    if (quadMode) { quads += o.geometry.userData.quads; tris += o.geometry.userData.tris; }
+    if (viewMode === 'litwire' || viewMode === 'litquad') {
+      // Overlay: an extra geometry group covering the whole mesh, drawn with the line material
+      const slot = viewMode === 'litwire' ? 999 : 998, g = o.geometry;
+      const count = g.index ? g.index.count : g.attributes.position.count;
+      if (!g.userData['overlay' + slot]) {
+        if (!g.groups.length) g.addGroup(0, count, 0);
+        g.addGroup(0, count, slot);
+        g.userData['overlay' + slot] = true;
+      }
+      const arr = Array.isArray(orig) ? [...orig] : [orig];
+      arr[slot] = viewMode === 'litwire' ? wireOverlayMat : quadMats.overlay;
+      o.material = arr;
+    } else if (viewMode === 'lit') {
+      o.material = orig;
+    } else {
+      const m = quadMode ? quadMats[viewMode] : viewMats[viewMode];
+      o.material = Array.isArray(orig) ? orig.map(() => m) : m;
+    }
+  });
+  if (quadMode) toast(`Topology: ${fmt(quads)} quads + ${fmt(tris)} triangles`);
+}
+
+/* ---------- Environnement ---------- */
+const hdrCache = new Map();
+async function setEnvPreset(v) {
+  if (v === 'room') { setEnv(roomEnv); return; }
+  if (v === 'custom') return;
+  const name = v.slice(3);
+  if (hdrCache.has(name)) { setEnv(hdrCache.get(name)); return; }
+  showLoader(true);
+  try {
+    const tex = await new RGBELoader().loadAsync(`hdri/${name}.hdr`);
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    hdrCache.set(name, tex); setEnv(tex);
+  } catch (e) { toast("Couldn't load the HDRI"); $('#envSel').value = 'room'; setEnv(roomEnv); }
+  showLoader(false);
+}
+function setEnv(t) { envTex = t; scene.environment = t; applyBackground(); }
+
+async function loadHDRFile(file) {
+  showLoader(true);
+  const url = URL.createObjectURL(file);
+  try {
+    const loader = /\.exr$/i.test(file.name) ? new EXRLoader() : new RGBELoader();
+    const tex = await loader.loadAsync(url);
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    const opt = $('#envSel option[value=custom]');
+    opt.disabled = false; opt.textContent = 'HDRI: ' + file.name;
+    $('#envSel').value = 'custom';
+    setEnv(tex); toast('Environment loaded: ' + file.name);
+  } catch (e) { console.error(e); toast("Couldn't load the HDRI"); }
+  URL.revokeObjectURL(url); showLoader(false);
+}
+
+/* ---------- Arrière-plan ---------- */
+let bgMode = 'gradient';
+function applyBackground() {
+  const c1 = $('#bg1').value, c2 = $('#bg2').value;
+  stage.style.setProperty('--bg1', c1); stage.style.setProperty('--bg2', c2);
+  stage.classList.toggle('checker', bgMode === 'transparent');
+  stage.style.background = bgMode === 'gradient' ? `radial-gradient(circle at 50% 40%, ${c1}, ${c2})` : '';
+  if (bgMode === 'solid') scene.background = new THREE.Color(c1);
+  else if (bgMode === 'env') scene.background = envTex;
+  else scene.background = null;
+  scene.backgroundBlurriness = +$('#bgBlur').value;
+}
+
+/* ---------- Cadrage ---------- */
+const VIEWS = {
+  persp: [1, 0.55, 1.15], front: [0, 0, 1], back: [0, 0, -1],
+  left: [-1, 0, 0], right: [1, 0, 0], top: [0, 1, 0.0001],
+};
+let camAnim = null;
+function fitDistance() {
+  const vfov = THREE.MathUtils.degToRad(camera.fov);
+  const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
+  return modelRadius / Math.sin(Math.min(vfov, hfov) / 2) * 1.08;
+}
+function frame(view, instant = false) {
+  const dir = view ? new THREE.Vector3(...VIEWS[view]).normalize()
+                   : camera.position.clone().sub(controls.target).normalize();
+  const pos = modelTarget.clone().addScaledVector(dir, fitDistance());
+  if (instant) { camera.position.copy(pos); controls.target.copy(modelTarget); controls.update(); return; }
+  camAnim = { p0: camera.position.clone(), p1: pos, t0: controls.target.clone(), t1: modelTarget.clone(), t: 0, d: 0.7 };
+}
+
+function setupSceneForModel(obj) {
+  const box = new THREE.Box3().setFromObject(obj);
+  if (box.isEmpty()) box.set(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 1, 0.5));
+  const size = box.getSize(new THREE.Vector3()), center = box.getCenter(new THREE.Vector3());
+  obj.position.x -= center.x; obj.position.z -= center.z; obj.position.y -= box.min.y;
+  modelRadius = Math.max(size.length() / 2, 1e-4);
+  modelTarget.set(0, size.y / 2, 0);
+  const r = modelRadius;
+  camera.near = r / 100; camera.far = r * 200; camera.updateProjectionMatrix();
+  controls.minDistance = r * 0.1; controls.maxDistance = r * 20;
+  ground.scale.setScalar(r * 30); ground.position.y = -r * 0.0005;
+  keyLight.target.position.copy(modelTarget);
+  const sc = keyLight.shadow.camera;
+  sc.left = sc.bottom = -r * 1.6; sc.right = sc.top = r * 1.6; sc.near = r * 0.1; sc.far = r * 8;
+  sc.updateProjectionMatrix(); keyLight.shadow.normalBias = r * 0.002;
+  updateKeyLight();
+  if (grid) { scene.remove(grid); grid.geometry.dispose(); }
+  const step = Math.pow(10, Math.floor(Math.log10(r)));
+  grid = new THREE.GridHelper(step * 20, 20, 0x666666, 0x3a3a3a);
+  grid.material.transparent = true; grid.material.opacity = 0.6;
+  grid.visible = $('#gridChk').checked; scene.add(grid);
+  return size;
+}
+function updateKeyLight() {
+  const a = THREE.MathUtils.degToRad(+$('#envRot').value);
+  const d = keyDir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), a);
+  keyLight.position.copy(modelTarget).addScaledVector(d, modelRadius * 4);
+}
+
+/* ---------- Chargement ---------- */
+function clearModel() {
+  if (!model) return;
+  modelRoot.remove(model);
+  const mats = new Set();
+  origGeos.forEach((g, o) => { o.geometry = g; });
+  quadGeos.forEach(g => g.dispose()); quadGeos.clear(); origGeos.clear();
+  model.traverse(o => {
+    if (o.geometry) o.geometry.dispose();
+    const m = origMats.get(o) || o.material;
+    (Array.isArray(m) ? m : [m]).forEach(x => x && mats.add(x));
+  });
+  mats.forEach(m => { if (Object.values(viewMats).includes(m)) return;
+    for (const k in m) if (m[k] && m[k].isTexture) m[k].dispose(); m.dispose(); });
+  origMats.clear(); matList = []; $('#matSec').hidden = true;
+  if (mixer) { mixer.stopAllAction(); mixer = null; }
+  blobUrls.splice(0).forEach(u => URL.revokeObjectURL(u));
+  model = null; modelRoot.rotation.set(0, 0, 0);
+}
+
+async function filesFromDrop(dt) {
+  const entries = [...dt.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (!entries.length) return [...dt.files];
+  const out = [];
+  async function walk(e) {
+    if (e.isFile) out.push(await new Promise((r, j) => e.file(r, j)));
+    else if (e.isDirectory) {
+      const rd = e.createReader(); let batch;
+      do { batch = await new Promise((r, j) => rd.readEntries(r, j)); for (const c of batch) await walk(c); } while (batch.length);
+    }
+  }
+  for (const e of entries) await walk(e);
+  return out;
+}
+
+const MODEL_RE = /\.(glb|gltf|fbx|obj|stl|ply|usdz|dae|3ds|3mf|wrl)$/i;
+async function loadFiles(files) {
+  files = [...files];
+  const main = files.find(f => MODEL_RE.test(f.name));
+  const hdr = files.find(f => /\.(hdr|exr)$/i.test(f.name));
+  if (hdr) await loadHDRFile(hdr);
+  if (!main) {
+    const imgs = files.filter(f => TEX_RE.test(f.name));
+    if (imgs.length && model) { await autoAssignTextures(imgs); return; }
+    if (imgs.length) { toast('Load a 3D asset first, then drop its textures'); return; }
+    if (!hdr) toast('No supported 3D format found');
+    return;
+  }
+
+  showLoader(true);
+  const map = new Map();
+  for (const f of files) { const u = URL.createObjectURL(f); blobUrls.push(u); map.set(f.name.toLowerCase(), u); }
+  const manager = new THREE.LoadingManager();
+  manager.setURLModifier(url => {
+    if (url.startsWith('data:') || url.startsWith('http')) return url;
+    const base = decodeURIComponent(url.split('?')[0].split(/[\\/]/).pop()).toLowerCase();
+    return map.get(base) || url;
+  });
+  manager.addHandler(/\.tga$/i, new TGALoader(manager));
+  const ext = main.name.split('.').pop().toLowerCase();
+  const name = main.name;
+  let obj, anims = [];
+  const pending = blobUrls.slice(); blobUrls.length = 0;
+  try {
+    if (ext === 'glb' || ext === 'gltf') {
+      const l = new GLTFLoader(manager)
+        .setDRACOLoader(new DRACOLoader().setDecoderPath(CDN + 'draco/gltf/'))
+        .setKTX2Loader(new KTX2Loader().setTranscoderPath(CDN + 'basis/').detectSupport(renderer))
+        .setMeshoptDecoder(MeshoptDecoder);
+      const g = await l.loadAsync(name); obj = g.scene; anims = g.animations;
+    } else if (ext === 'fbx') {
+      obj = await new FBXLoader(manager).loadAsync(name); anims = obj.animations || [];
+    } else if (ext === 'obj') {
+      const l = new OBJLoader(manager);
+      const mtl = files.find(f => /\.mtl$/i.test(f.name));
+      if (mtl) { const m = await new MTLLoader(manager).loadAsync(mtl.name); m.preload(); l.setMaterials(m); }
+      obj = await l.loadAsync(name);
+      obj.traverse(o => { if (o.isMesh && !mtl) o.material = new THREE.MeshStandardMaterial({ color: 0xcccccc, roughness: 0.55 }); });
+    } else if (ext === 'stl' || ext === 'ply') {
+      const geo = await (ext === 'stl' ? new STLLoader(manager) : new PLYLoader(manager)).loadAsync(name);
+      const hasColor = !!geo.attributes.color;
+      if (!geo.attributes.normal && geo.index) geo.computeVertexNormals();
+      if (ext === 'ply' && !geo.index && !geo.attributes.normal) {
+        obj = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.005, vertexColors: hasColor, sizeAttenuation: true }));
+      } else {
+        if (!geo.attributes.normal) geo.computeVertexNormals();
+        obj = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: hasColor ? 0xffffff : 0xcccccc, vertexColors: hasColor, roughness: 0.55 }));
+      }
+    } else if (ext === 'usdz') {
+      obj = await new USDZLoader(manager).loadAsync(name);
+    } else if (ext === 'dae') {
+      const c = await new ColladaLoader(manager).loadAsync(name); obj = c.scene; anims = c.scene.animations || [];
+    } else if (ext === '3ds') {
+      obj = await new TDSLoader(manager).loadAsync(name);
+    } else if (ext === '3mf') {
+      obj = await new ThreeMFLoader(manager).loadAsync(name); obj.rotation.x = -Math.PI / 2; // 3MF est en Z-up
+      const w = new THREE.Group(); w.add(obj); obj = w;
+    } else if (ext === 'wrl') {
+      obj = await new VRMLLoader(manager).loadAsync(name);
+    }
+  } catch (e) {
+    console.error(e); toast('Loading error: ' + (e.message || e)); showLoader(false);
+    pending.forEach(u => URL.revokeObjectURL(u)); return;
+  }
+  clearModel();
+  blobUrls.push(...pending);
+  addModel(obj, anims, name.replace(/\.[^.]+$/, ''), !['glb', 'gltf', 'usdz'].includes(ext));
+  showLoader(false);
+}
+
+// Les formats OBJ/FBX/DAE/3DS donnent des matériaux Phong/Lambert, insensibles aux HDRI : on les convertit en PBR
+function toPBR(m) {
+  if (!m || !m.isMaterial || m.isMeshStandardMaterial || m.isShaderMaterial || m.isMeshNormalMaterial || m.isMeshDepthMaterial) return m;
+  const shin = m.shininess ?? 10;
+  const p = ({
+    name: m.name, color: m.color, map: m.map, normalMap: m.normalMap, normalScale: m.normalScale,
+    bumpMap: m.bumpMap, bumpScale: m.bumpScale, aoMap: m.aoMap, alphaMap: m.alphaMap,
+    emissive: m.emissive, emissiveMap: m.emissiveMap, emissiveIntensity: m.emissiveIntensity,
+    lightMap: m.lightMap, displacementMap: m.displacementMap, displacementScale: m.displacementScale,
+    transparent: m.transparent, opacity: m.opacity, alphaTest: m.alphaTest, side: m.side,
+    vertexColors: m.vertexColors, flatShading: m.flatShading, wireframe: m.wireframe,
+    roughness: Math.min(1, Math.sqrt(2 / (shin + 2))), metalness: 0,
+  });
+  for (const k in p) if (p[k] === undefined || p[k] === null) delete p[k];
+  const n = new THREE.MeshStandardMaterial(p);
+  m.dispose();
+  return n;
+}
+
+function addModel(obj, anims, label, flipY = true) {
+  model = obj; modelFlipY = flipY;
+  const conv = new Map(), cv = m => { if (!conv.has(m)) conv.set(m, toPBR(m)); return conv.get(m); }; // shared materials stay shared
+  obj.traverse(o => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(cv) : cv(o.material); });
+  obj.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; } });
+  const maxAniso = renderer.capabilities.getMaxAnisotropy(); // sharper textures at grazing angles
+  obj.traverse(o => { if (!o.isMesh) return; (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => {
+    for (const key in m) { const t = m[key]; if (t && t.isTexture && t.anisotropy < maxAniso) { t.anisotropy = maxAniso; t.needsUpdate = true; } } }); });
+  modelRoot.add(obj);
+  const size = setupSceneForModel(obj);
+  if (obj.isPoints) obj.material.size = modelRadius / 300;
+  applyViewMode();
+  frame('persp', true);
+  setupAnimations(obj, anims);
+  updateStats(size);
+  modelSize = size; buildMaterialList();
+  ensureTangents(matList.filter(m => m.normalMap));
+  $('#drop').classList.add('hidden');
+  $('#title .name').textContent = label;
+  $('#title .sub').textContent = 'Click to edit the subtitle';
+  $('#title').classList.toggle('hidden', !$('#titleChk').checked);
+}
+
+function loadDemo() {
+  clearModel();
+  const g = new THREE.Group();
+  const knot = new THREE.Mesh(new THREE.TorusKnotGeometry(0.5, 0.17, 256, 48),
+    new THREE.MeshPhysicalMaterial({ color: 0xe0662d, roughness: 0.28, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.1 }));
+  knot.position.y = 1.0;
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.62, 0.18, 96),
+    new THREE.MeshStandardMaterial({ color: 0x222428, roughness: 0.35, metalness: 0.9 }));
+  base.position.y = 0.09;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.58, 0.02, 16, 128),
+    new THREE.MeshStandardMaterial({ color: 0xd4af37, roughness: 0.2, metalness: 1 }));
+  ring.rotation.x = Math.PI / 2; ring.position.y = 0.18;
+  g.add(knot, base, ring);
+  addModel(g, [], 'Demo');
+  $('#title .sub').textContent = 'Demo asset';
+}
+
+/* ---------- Materials & textures ---------- */
+const SLOTS = [
+  { key: 'map', label: 'Base color', srgb: true },
+  { key: 'normalMap', label: 'Normal' },
+  { key: 'roughnessMap', label: 'Roughness' },
+  { key: 'metalnessMap', label: 'Metalness' },
+  { key: 'aoMap', label: 'Ambient occlusion' },
+  { key: 'emissiveMap', label: 'Emissive', srgb: true },
+  { key: 'alphaMap', label: 'Opacity' },
+  { key: 'bumpMap', label: 'Height (bump)' },
+  { key: 'packed', label: 'Packed map (ORM, MRAO…)' },
+];
+const SLOT_LABEL = Object.fromEntries(SLOTS.map(s => [s.key, s.label]));
+const TEX_RE = /\.(png|jpe?g|webp|bmp|gif|tga)$/i;
+let matList = [], modelFlipY = true, modelSize = new THREE.Vector3(1, 1, 1), pendingSlot = null;
+
+// Name-based slot detection. The word that appears last in the name wins ("Metal_Plate_BaseColor" → base color)
+const TEX_RULES = [
+  ['normalMap', ['normal', '_n_', '_nrm_', '_nor_', '_nml_']],
+  ['roughnessMap', ['rough', '_r_', '_rgh_']],
+  ['metalnessMap', ['metal', '_m_', '_met_']],
+  ['aoMap', ['occlusion', '_ao_']],
+  ['emissiveMap', ['emiss', 'emit', 'glow', '_e_']],
+  ['alphaMap', ['opacity', 'alpha', 'transparen', '_mask_']],
+  ['bumpMap', ['height', 'displace', 'bump', '_h_', '_disp_']],
+  ['map', ['basecolor', 'base_color', 'albedo', 'diffuse', 'color', 'colour', '_d_', '_bc_', '_col_', '_diff_']],
+];
+function guessSlot(name) {
+  const n = '_' + name.toLowerCase().replace(/\.[^.]+$/, '').replace(/[^a-z0-9]+/g, '_') + '_';
+  if (packOrderFromName(name)) return 'packed';
+  let best = null, pos = -1;
+  for (const [key, words] of TEX_RULES) for (const w of words) { const p = n.lastIndexOf(w); if (p > pos) { pos = p; best = key; } }
+  return best;
+}
+
+function buildMaterialList() {
+  const set = new Set();
+  origMats.forEach(m => (Array.isArray(m) ? m : [m]).forEach(x => x && x.isMeshStandardMaterial && set.add(x)));
+  matList = [...set];
+  const sel = $('#matSel');
+  sel.innerHTML = (matList.length > 1 ? '<option value="all">All materials</option>' : '') +
+    matList.map((m, i) => `<option value="${i}">${(m.name || 'Material ' + (i + 1)).replace(/[<&>"]/g, '')}</option>`).join('');
+  $('#matSec').hidden = !matList.length;
+  refreshMaterialUI();
+}
+const selectedMats = () => { const v = $('#matSel').value; return v === 'all' ? matList : (matList[+v] ? [matList[+v]] : []); };
+const matTextures = m => [...new Set(['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap'].map(k => m[k]).filter(Boolean))];
+
+function drawThumb(cv, tex) {
+  const g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height);
+  const img = tex && (tex.userData.thumb || tex.image);
+  if (img && (img instanceof HTMLImageElement || img instanceof HTMLCanvasElement || (window.ImageBitmap && img instanceof ImageBitmap))) {
+    try { g.drawImage(img, 0, 0, cv.width, cv.height); return; } catch (e) { /* fall through */ }
+  }
+  if (tex) { g.fillStyle = '#5aa9ff'; g.font = 'bold 13px system-ui'; g.fillText('●', 11, 22); }
+}
+function renderSlots() {
+  $('#slots').innerHTML = SLOTS.map(s => `<div class="slot" data-key="${s.key}">
+      <canvas width="64" height="64"></canvas><span>${s.label}</span>
+      <button data-act="load">Load…</button><button data-act="clear" title="Remove texture">✕</button></div>`).join('');
+}
+function refreshMaterialUI() {
+  const m = selectedMats()[0];
+  if (!m) return;
+  document.querySelectorAll('.slot').forEach(row => {
+    const key = row.dataset.key;
+    const tex = key === 'packed' ? (m.userData.packed ? m.userData.packed.tex : null) : m[key];
+    row.classList.toggle('has', !!tex); drawThumb(row.querySelector('canvas'), tex);
+  });
+  const set = (id, v, d = 2) => { $('#' + id).value = v; $('#' + id + 'V').textContent = (+v).toFixed(d); };
+  $('#matColor').value = '#' + m.color.getHexString();
+  set('matRough', m.roughness); set('matMetal', m.metalness);
+  set('matNormal', Math.abs(m.normalScale.x)); set('matEmit', m.emissiveIntensity, 1);
+  $('#matEmitColor').value = '#' + m.emissive.getHexString();
+  $('#matEmitHint').textContent = m.emissiveMap ? '× emissive map' : 'whole surface';
+  const t = matTextures(m)[0];
+  set('matTile', t ? t.repeat.x : (m.userData.tiling || 1), 1);
+  $('#matFlipG').checked = m.normalScale.y < 0;
+  $('#matFlipV').checked = t ? t.flipY : modelFlipY;
+  renderPackBox();
+}
+
+/* Exact texture reading for data maps (normal, roughness, metal, AO, height):
+   no browser colour management, no alpha premultiplication, and 16-bit PNGs kept at 16 bits. */
+let HALF_LUT = null;
+async function decodePNG16(file) {
+  if (!/\.png$/i.test(file.name)) return null;
+  const buf = await file.arrayBuffer(), v = new DataView(buf), u8 = new Uint8Array(buf);
+  if (u8.length < 33 || v.getUint32(0) !== 0x89504E47) return null;
+  let off = 8, w = 0, h = 0, depth = 0, ctype = 0, interlace = 0; const idat = [];
+  while (off + 8 <= u8.length) {
+    const len = v.getUint32(off), type = String.fromCharCode(u8[off + 4], u8[off + 5], u8[off + 6], u8[off + 7]);
+    if (type === 'IHDR') { w = v.getUint32(off + 8); h = v.getUint32(off + 12); depth = u8[off + 16]; ctype = u8[off + 17]; interlace = u8[off + 20]; if (depth !== 16) return null; }
+    else if (type === 'IDAT') idat.push(u8.subarray(off + 8, off + 8 + len));
+    else if (type === 'IEND') break;
+    off += 12 + len;
+  }
+  const ch = { 0: 1, 2: 3, 4: 2, 6: 4 }[ctype];
+  if (depth !== 16 || interlace || !ch || !window.DecompressionStream) return null;
+  const bpp = ch * 2, stride = w * bpp;
+  const raw = new Uint8Array(await new Response(new Blob(idat).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+  const px = new Uint8Array(h * stride); let prev = new Uint8Array(stride);
+  for (let y = 0; y < h; y++) {
+    const f = raw[y * (stride + 1)], line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1)), cur = px.subarray(y * stride, (y + 1) * stride);
+    for (let i = 0; i < stride; i++) {
+      const a = i >= bpp ? cur[i - bpp] : 0, b = prev[i], c = i >= bpp ? prev[i - bpp] : 0;
+      let x = line[i];
+      if (f === 1) x += a; else if (f === 2) x += b; else if (f === 3) x += (a + b) >> 1;
+      else if (f === 4) { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); x += (pa <= pb && pa <= pc) ? a : (pb <= pc ? b : c); }
+      cur[i] = x & 255;
+    }
+    prev = cur;
+  }
+  if (!HALF_LUT) { HALF_LUT = new Uint16Array(65536); for (let i = 0; i < 65536; i++) HALF_LUT[i] = THREE.DataUtils.toHalfFloat(i / 65535); }
+  const ONE = HALF_LUT[65535], out = new Uint16Array(w * h * 4);
+  for (let p = 0, n = w * h; p < n; p++) {
+    const s = p * bpp, o = p * 4, g = k => HALF_LUT[(px[s + 2 * k] << 8) | px[s + 2 * k + 1]];
+    if (ch >= 3) { out[o] = g(0); out[o + 1] = g(1); out[o + 2] = g(2); out[o + 3] = ch === 4 ? g(3) : ONE; }
+    else { out[o] = out[o + 1] = out[o + 2] = g(0); out[o + 3] = ch === 2 ? g(1) : ONE; }
+  }
+  // Small 8-bit preview for the slot thumbnail
+  const S = 48, cv = document.createElement('canvas'); cv.width = cv.height = S;
+  const gc = cv.getContext('2d'), img = gc.createImageData(S, S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const s = (Math.floor(y * h / S) * w + Math.floor(x * w / S)) * bpp, o = (y * S + x) * 4;
+    img.data[o] = px[s]; img.data[o + 1] = px[s + (ch >= 3 ? 2 : 0)]; img.data[o + 2] = px[s + (ch >= 3 ? 4 : 0)]; img.data[o + 3] = 255;
+  }
+  gc.putImageData(img, 0, 0);
+  return { data: out, width: w, height: h, half: true, thumb: cv };
+}
+
+/* MikkTSpace tangents: the tangent basis used by Substance, Houdini, Blender, Marmoset and Unreal bakes.
+   Without them three.js derives tangents per pixel, which drifts from the baked result on curved areas and UV seams. */
+let mikkPromise = null;
+function loadMikk() {
+  if (!mikkPromise) mikkPromise = import('three/addons/libs/mikktspace.module.js')
+    .then(async mk => { await mk.ready; return mk; }).catch(() => null);
+  return mikkPromise;
+}
+async function ensureTangents(targets) {
+  if (!model) return null;
+  const geos = new Map();
+  model.traverse(o => {
+    if (!o.isMesh) return;
+    const ms = origMats.get(o) || o.material, list = Array.isArray(ms) ? ms : [ms];
+    const m = list.find(x => x && targets.includes(x) && x.normalMap);
+    if (m) geos.set(origGeos.get(o) || o.geometry, m);
+  });
+  const todo = [...geos].filter(([g]) => !g.attributes.tangent && g.attributes.normal && g.attributes.uv);
+  if (!todo.length) return { mikk: 0, approx: 0, existing: geos.size };
+  const mk = await loadMikk();
+  let mikk = 0, approx = 0;
+  for (const [g, m] of todo) {
+    try {
+      if (!mk) throw new Error('MikkTSpace unavailable');
+      computeMikkTSpaceTangents(g, mk, !m.normalMap.flipY); // glTF-style textures (no flip) need the sign negated
+      mikk++;
+    } catch (e) {
+      try { if (g.index) { g.computeTangents(); approx++; } } catch (e2) { /* keep per-pixel tangents */ }
+    }
+    const q = quadGeos.get(g); if (q) { q.dispose(); quadGeos.delete(g); }
+  }
+  if (mikk || approx) applyViewMode();
+  return { mikk, approx, existing: geos.size - todo.length };
+}
+function normalNote(targets, r) {
+  const t = targets[0] && targets[0].normalMap; if (!t) return '';
+  const bits = t.userData.bits ? `${t.userData.bits}-bit` : '';
+  const tan = !r ? '' : r.mikk ? 'MikkTSpace tangents' : r.approx ? 'approximate tangents' : r.existing ? 'tangents from the file' : '';
+  return [bits, tan].filter(Boolean).join(', ');
+}
+
+async function textureFromFile(file, srgb, flipY) {
+  let tex;
+  if (/\.tga$/i.test(file.name)) {
+    const d = new TGALoader().parse(await file.arrayBuffer());
+    tex = new THREE.DataTexture(d.data, d.width, d.height);
+    tex.flipY = flipY ? d.flipY : !d.flipY;
+    tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
+  } else if (!srgb) {
+    // Data map: exact bytes (8-bit) or 16-bit PNG stored as half float
+    const raw = (await decodePNG16(file)) || await readRaw(file);
+    tex = new THREE.DataTexture(raw.data, raw.width, raw.height, THREE.RGBAFormat, raw.half ? THREE.HalfFloatType : THREE.UnsignedByteType);
+    tex.flipY = flipY;
+    const mips = !raw.half || renderer.extensions.has('EXT_color_buffer_float');
+    tex.generateMipmaps = mips; tex.minFilter = mips ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter; tex.magFilter = THREE.LinearFilter;
+    tex.userData.thumb = raw.thumb || rawPreview(raw, -1); tex.userData.bits = raw.half ? 16 : 8;
+  } else {
+    const url = URL.createObjectURL(file); blobUrls.push(url);
+    tex = await new THREE.TextureLoader().loadAsync(url);
+    tex.flipY = flipY;
+  }
+  tex.name = file.name;
+  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  tex.needsUpdate = true;
+  return tex;
+}
+
+async function assignTexture(key, file, targets = selectedMats()) {
+  if (!targets.length) return false;
+  if (key === 'packed') { await assignPacked(file, targets); warnMissingUVs(targets); return true; }
+  const first = targets[0], existing = matTextures(first)[0];
+  const flipY = existing ? existing.flipY : modelFlipY;
+  const srgb = !!(SLOTS.find(s => s.key === key) || {}).srgb;
+  const tex = await textureFromFile(file, srgb, flipY);
+  for (const m of targets) {
+    const tiling = (matTextures(m)[0] || {}).repeat?.x ?? m.userData.tiling ?? 1;
+    const t = targets.length > 1 ? tex.clone() : tex;
+    t.repeat.set(tiling, tiling);
+    {
+      if (key === 'map' && !m.map) m.color.set(0xffffff);
+      if (key === 'roughnessMap') m.roughness = 1;
+      if (key === 'metalnessMap') m.metalness = 1;
+      if (key === 'emissiveMap') { m.emissive.set(0xffffff); m.emissiveIntensity = Math.max(1, m.emissiveIntensity); }
+      if (key === 'alphaMap') { m.transparent = true; m.alphaTest = 0.01; }
+      m[key] = t;
+    }
+    m.needsUpdate = true;
+  }
+  warnMissingUVs(targets);
+  if (key === 'normalMap') targets.lastNormal = await ensureTangents(targets);
+  return true;
+}
+function warnMissingUVs(targets) {
+  let missing = false;
+  model.traverse(o => {
+    if (!o.isMesh) return;
+    const ms = origMats.get(o); const list = Array.isArray(ms) ? ms : [ms];
+    if (list.some(m => targets.includes(m)) && !(origGeos.get(o) || o.geometry).attributes.uv) missing = true;
+  });
+  if (missing) toast("Part of this asset has no UVs, so textures can't be mapped on it");
+}
+function afterTextureChange() {
+  if (!['lit', 'litwire', 'litquad'].includes(viewMode)) setViewMode('lit');
+  refreshMaterialUI(); updateStats(modelSize);
+}
+
+async function autoAssignTextures(files) {
+  const targets = selectedMats(); if (!targets.length) return;
+  showLoader(true);
+  const done = []; let dx = false;
+  try {
+    for (const f of files) {
+      const key = guessSlot(f.name) || (files.length === 1 ? 'map' : null);
+      if (!key) continue;
+      if (key === 'normalMap' && /directx|_dx|dx_/i.test(f.name)) dx = true;
+      if (await assignTexture(key, f, targets)) done.push(key === 'packed' ? `packed map (${packLabel(targets[0].userData.packed.mapping)})`
+        : key === 'normalMap' ? `Normal (${normalNote(targets, targets.lastNormal)})` : SLOT_LABEL[key]);
+    }
+    if (dx) targets.forEach(m => { m.normalScale.y = -Math.abs(m.normalScale.y); });
+  } catch (e) { console.error(e); toast("Couldn't read one of the textures"); }
+  showLoader(false);
+  const name = targets.length > 1 ? 'all materials' : (targets[0].name || 'the material');
+  toast(done.length ? `Applied to ${name}: ${done.join(', ')}` : "Couldn't tell which slot these textures belong to. Drop them on a slot in Materials.");
+  afterTextureChange();
+}
+
+/* Packed maps (ORM, ARM, MRAO, Unity mask map…): each channel holds a different map.
+   three.js reads AO from R, roughness from G and metalness from B, so channels are re-packed into that layout. */
+const ROLES = { ao: 'Ambient occlusion', rough: 'Roughness', smooth: 'Smoothness (inverted)', metal: 'Metalness', none: 'Unused' };
+const ROLE_SHORT = { ao: 'AO', rough: 'Rough', smooth: 'Smooth', metal: 'Metal', none: '-' };
+const packLabel = map => map.map((r, i) => r !== 'none' ? `${'RGBA'[i]}=${ROLE_SHORT[r]}` : '').filter(Boolean).join(' ');
+
+function packOrderFromName(name) {
+  const n = '_' + name.toLowerCase().replace(/\.[^.]+$/, '').replace(/[^a-z0-9]+/g, '_') + '_';
+  if (n.includes('maskmap') || n.includes('_mask_map_')) return { order: ['metal', 'ao', 'none', 'smooth'], token: 'Unity mask map' };
+  if (n.includes('metallicsmoothness')) return { order: ['metal', 'none', 'none', 'smooth'], token: 'metallic-smoothness' };
+  if (n.includes('occlusionroughnessmetal')) return { order: ['ao', 'rough', 'metal'], token: 'ORM' };
+  if (/metallic_?roughness|roughness_?metallic/.test(n)) return { order: ['none', 'rough', 'metal'], token: 'glTF metallic-roughness' };
+  for (const tok of n.split('_')) {
+    // Letter codes such as ORM, ARM, MRAO, RMA, MRAS: one letter (or "AO") per channel
+    if (tok.length < 3 || tok.length > 5 || !/^(ao|[ormsag])+$/.test(tok)) continue;
+    const order = [];
+    for (let i = 0; i < tok.length;) {
+      if (tok.startsWith('ao', i)) { order.push('ao'); i += 2; continue; }
+      order.push({ o: 'ao', a: 'ao', r: 'rough', m: 'metal', s: 'smooth', g: 'smooth' }[tok[i]]); i++;
+    }
+    const set = new Set(order);
+    if (order.length >= 3 && order.length <= 4 && set.size === order.length && set.has('metal') && (set.has('rough') || set.has('smooth')))
+      return { order, token: tok.toUpperCase() };
+  }
+  return null;
+}
+
+// Raw RGBA bytes, without the alpha premultiplication a 2D canvas would apply
+async function readRaw(file) {
+  if (/\.tga$/i.test(file.name)) {
+    const d = new TGALoader().parse(await file.arrayBuffer());
+    return { data: d.data, width: d.width, height: d.height, invert: !d.flipY };
+  }
+  const bmp = await createImageBitmap(file, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const gl = document.createElement('canvas').getContext('webgl2');
+  const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, bmp.width, bmp.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+  const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  const data = new Uint8Array(bmp.width * bmp.height * 4);
+  gl.readPixels(0, 0, bmp.width, bmp.height, gl.RGBA, gl.UNSIGNED_BYTE, data); // rows top to bottom
+  const out = { data, width: bmp.width, height: bmp.height, invert: false };
+  gl.deleteTexture(tex); gl.deleteFramebuffer(fb); bmp.close();
+  const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
+  return out;
+}
+
+function channelStats(data, w, h) {
+  const n = w * h, step = Math.max(1, Math.floor(n / 262144));
+  const acc = [0, 1, 2, 3].map(() => ({ sum: 0, sum2: 0, lo: 0, hi: 0, mid: 0, bright: 0, cnt: 0 }));
+  for (let i = 0; i < n; i += step) for (let c = 0; c < 4; c++) {
+    const v = data[i * 4 + c], s = acc[c];
+    s.sum += v; s.sum2 += v * v; s.cnt++;
+    if (v < 20) s.lo++; else if (v > 235) s.hi++; else s.mid++;
+    if (v > 180) s.bright++;
+  }
+  return acc.map(s => {
+    const mean = s.sum / s.cnt / 255;
+    return { mean, std: Math.sqrt(Math.max(0, s.sum2 / s.cnt / 65025 - mean * mean)),
+             lo: s.lo / s.cnt, hi: s.hi / s.cnt, mid: s.mid / s.cnt, bright: s.bright / s.cnt };
+  });
+}
+// Metalness is nearly binary (mostly 0 or 1); AO is mostly bright with soft darker areas;
+// roughness spreads over mid values. Pick the channel assignment with the best total score.
+function detectFromContent(st, useAlpha) {
+  const flat = s => s.std < 0.01 ? 0.4 : 0;
+  const score = {
+    metal: s => (s.lo + s.hi) * 0.8 + (1 - s.mean) * 0.2,
+    ao: s => s.bright * 0.5 + Math.min(s.mid, 0.4) * 0.6 + (s.mean > 0.6 ? 0.15 : 0) - flat(s),
+    rough: s => s.mid * 0.8 + (1 - Math.abs(s.mean - 0.5) * 2) * 0.2 - flat(s),
+  };
+  const chans = useAlpha ? [0, 1, 2, 3] : [0, 1, 2];
+  let best = null, bestScore = -1e9;
+  for (const a of chans) for (const r of chans) for (const m of chans) {
+    if (a === r || a === m || r === m) continue;
+    const sc = score.ao(st[a]) + score.rough(st[r]) + score.metal(st[m]);
+    if (sc > bestScore) { bestScore = sc; best = { a, r, m }; }
+  }
+  const order = ['none', 'none', 'none', 'none'];
+  order[best.a] = 'ao'; order[best.r] = 'rough'; order[best.m] = 'metal';
+  return order;
+}
+
+function rawPreview(raw, c) {
+  const S = 48, { data, width: w, height: h } = raw;
+  const cv = document.createElement('canvas'); cv.width = cv.height = S;
+  const g = cv.getContext('2d'), img = g.createImageData(S, S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const i = (Math.floor(y * h / S) * w + Math.floor(x * w / S)) * 4, o = (y * S + x) * 4;
+    if (c < 0) { img.data[o] = data[i]; img.data[o + 1] = data[i + 1]; img.data[o + 2] = data[i + 2]; }
+    else img.data[o] = img.data[o + 1] = img.data[o + 2] = data[i + c];
+    img.data[o + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return cv;
+}
+
+async function assignPacked(file, targets) {
+  const raw = await readRaw(file);
+  raw.stats = channelStats(raw.data, raw.width, raw.height);
+  raw.hasAlpha = raw.stats[3].std > 0.01 || raw.stats[3].mean < 0.98;
+  raw.previews = [0, 1, 2, 3].map(c => rawPreview(raw, c)); raw.thumb = rawPreview(raw, -1);
+  const fromName = packOrderFromName(file.name);
+  const fromContent = detectFromContent(raw.stats, raw.hasAlpha && !fromName);
+  const mapping = fromName ? [...fromName.order] : [...fromContent];
+  while (mapping.length < 4) mapping.push('none');
+  // Does the pixel content agree with the order written in the name? (AO / roughness / metal on R, G, B)
+  const disagree = !!fromName && [0, 1, 2].some(c => ['ao', 'rough', 'metal'].includes(mapping[c]) && fromContent[c] !== mapping[c]);
+  const ex = matTextures(targets[0]).find(t => !t.isDataTexture);
+  const flipY = ex ? ex.flipY : modelFlipY;
+  for (const m of targets) {
+    clearPacked(m);
+    m.userData.packed = { raw, name: file.name, flipY, mapping: [...mapping], source: fromName ? fromName.token : null, contentGuess: fromContent, disagree };
+    buildPacked(m);
+  }
+  return true;
+}
+
+function buildPacked(m) {
+  const P = m.userData.packed, { data, width: w, height: h } = P.raw, map = P.mapping;
+  const cA = map.indexOf('ao'), cR = map.indexOf('rough'), cS = map.indexOf('smooth'), cM = map.indexOf('metal');
+  const out = new Uint8Array(w * h * 4);
+  for (let i = 0, n = w * h * 4; i < n; i += 4) {
+    out[i] = cA >= 0 ? data[i + cA] : 255;
+    out[i + 1] = cR >= 0 ? data[i + cR] : cS >= 0 ? 255 - data[i + cS] : 255;
+    out[i + 2] = cM >= 0 ? data[i + cM] : 0;
+    out[i + 3] = 255;
+  }
+  const old = P.tex, tex = new THREE.DataTexture(out, w, h, THREE.RGBAFormat);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.flipY = old ? old.flipY : (P.raw.invert ? !P.flipY : P.flipY);
+  tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const tiling = old ? old.repeat.x : ((matTextures(m)[0] || {}).repeat?.x ?? m.userData.tiling ?? 1);
+  tex.repeat.set(tiling, tiling); tex.name = P.name; tex.userData.thumb = P.raw.thumb; tex.needsUpdate = true;
+  const put = (slot, on) => { if (on) m[slot] = tex; else if (old && m[slot] === old) m[slot] = null; };
+  put('aoMap', cA >= 0); put('roughnessMap', cR >= 0 || cS >= 0); put('metalnessMap', cM >= 0);
+  if (cR >= 0 || cS >= 0) m.roughness = 1;
+  if (cM >= 0) m.metalness = 1;
+  if (old) old.dispose();
+  P.tex = tex; m.needsUpdate = true;
+}
+function clearPacked(m) {
+  const P = m.userData.packed; if (!P) return;
+  for (const s of ['aoMap', 'roughnessMap', 'metalnessMap']) if (m[s] === P.tex) m[s] = null;
+  if (P.tex) P.tex.dispose();
+  delete m.userData.packed; m.needsUpdate = true;
+}
+
+function renderPackBox() {
+  const m = selectedMats()[0], P = m && m.userData.packed;
+  $('#packBox').hidden = !P;
+  if (!P) return;
+  $('#packName').textContent = `${P.name} · ${P.raw.width}×${P.raw.height}`;
+  const chans = P.raw.hasAlpha ? 4 : 3;
+  $('#packRows').innerHTML = [...'RGBA'].slice(0, chans).map((c, i) => `<div class="pack">
+      <canvas width="48" height="48" data-c="${i}"></canvas><b>${c}</b>
+      <select data-c="${i}" aria-label="Channel ${c}">${Object.entries(ROLES).map(([k, l]) => `<option value="${k}"${P.mapping[i] === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
+      <span class="v" title="Average value of this channel">${P.raw.stats[i].mean.toFixed(2)}</span></div>`).join('');
+  $('#packRows').querySelectorAll('canvas').forEach(cv => cv.getContext('2d').drawImage(P.raw.previews[+cv.dataset.c], 0, 0));
+  $('#packNote').textContent = P.manual ? `Channels set by hand (${packLabel(P.mapping)}).` : P.source
+    ? `Channel order read from the file name (${P.source}).` + (P.disagree
+        ? ` The pixel content looks more like ${packLabel(P.contentGuess)}. If the render looks wrong, change the channels above.`
+        : ' The pixel content agrees.')
+    : `No channel order in the file name, so it was guessed from the pixel content (${packLabel(P.mapping)}). Check it and change a channel above if the render looks wrong.`;
+}
+$('#packRows').addEventListener('change', e => {
+  const sel = e.target.closest('select'); if (!sel) return;
+  const c = +sel.dataset.c, role = sel.value, ref = selectedMats()[0]?.userData.packed;
+  for (const m of selectedMats()) {
+    const P = m.userData.packed; if (!P || P.raw !== ref.raw) continue;
+    if (role !== 'none') P.mapping = P.mapping.map((r, i) => i !== c && (r === role || (role === 'rough' && r === 'smooth') || (role === 'smooth' && r === 'rough')) ? 'none' : r);
+    P.mapping[c] = role;
+    P.manual = true;
+    buildPacked(m);
+  }
+  afterTextureChange();
+});
+
+renderSlots();
+$('#matSel').onchange = refreshMaterialUI;
+$('#slots').addEventListener('click', e => {
+  const btn = e.target.closest('button'); if (!btn) return;
+  const key = btn.closest('.slot').dataset.key;
+  if (btn.dataset.act === 'load') { pendingSlot = key; $('#texInput').click(); return; }
+  for (const m of selectedMats()) {
+    if (key === 'packed') clearPacked(m); else m[key] = null;
+    if (key === 'alphaMap') { m.alphaTest = 0; }
+    m.needsUpdate = true;
+  }
+  afterTextureChange();
+});
+$('#texInput').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f || !pendingSlot) return;
+  showLoader(true);
+  try { const tg = selectedMats(); await assignTexture(pendingSlot, f, tg);
+    const note = pendingSlot === 'normalMap' ? normalNote(tg, tg.lastNormal) : '';
+    toast(`${SLOT_LABEL[pendingSlot]}: ${f.name}${note ? ' (' + note + ')' : ''}`); }
+  catch (err) { console.error(err); toast(`Couldn't read ${f.name}`); }
+  showLoader(false); afterTextureChange();
+};
+// Drop a texture straight onto a slot
+$('#slots').addEventListener('dragover', e => { const r = e.target.closest('.slot'); if (!r) return; e.preventDefault(); e.stopPropagation(); r.classList.add('over'); });
+$('#slots').addEventListener('dragleave', e => { const r = e.target.closest('.slot'); if (r) r.classList.remove('over'); });
+$('#slots').addEventListener('drop', async e => {
+  const r = e.target.closest('.slot'); if (!r) return;
+  e.preventDefault(); e.stopPropagation(); r.classList.remove('over');
+  dragDepth = 0; document.body.classList.remove('dragging');
+  const f = [...e.dataTransfer.files].find(x => TEX_RE.test(x.name));
+  if (!f) { toast('Drop an image file (PNG, JPG, WebP, TGA)'); return; }
+  showLoader(true);
+  try { const tg = selectedMats(); await assignTexture(r.dataset.key, f, tg);
+    const note = r.dataset.key === 'normalMap' ? normalNote(tg, tg.lastNormal) : '';
+    toast(`${SLOT_LABEL[r.dataset.key]}: ${f.name}${note ? ' (' + note + ')' : ''}`); }
+  catch (err) { console.error(err); toast(`Couldn't read ${f.name}`); }
+  showLoader(false); afterTextureChange();
+});
+const eachMat = fn => { selectedMats().forEach(fn); };
+$('#matColor').oninput = e => eachMat(m => m.color.set(e.target.value));
+const bindMat = (id, fn, d = 2) => { const el = $('#' + id); el.addEventListener('input', () => { eachMat(m => fn(m, +el.value)); $('#' + id + 'V').textContent = (+el.value).toFixed(d); }); };
+bindMat('matRough', (m, v) => { m.roughness = v; });
+bindMat('matMetal', (m, v) => { m.metalness = v; });
+bindMat('matNormal', (m, v) => { m.normalScale.set(v, m.normalScale.y < 0 ? -v : v); });
+bindMat('matEmit', (m, v) => {
+  m.emissiveIntensity = v;
+  // A black tint switches emission off: give it white so the intensity has a visible effect
+  if (v > 0 && m.emissive.getHex() === 0 && m.emissiveMap) { m.emissive.set(0xffffff); $('#matEmitColor').value = '#ffffff'; }
+}, 1);
+$('#matEmitColor').oninput = e => eachMat(m => m.emissive.set(e.target.value));
+bindMat('matTile', (m, v) => { m.userData.tiling = v; matTextures(m).forEach(t => { t.repeat.set(v, v); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; }); }, 1);
+$('#matFlipG').onchange = e => eachMat(m => { m.normalScale.y = Math.abs(m.normalScale.y) * (e.target.checked ? -1 : 1); });
+$('#matFlipV').onchange = e => eachMat(m => matTextures(m).forEach(t => { t.flipY = e.target.checked; t.needsUpdate = true; }));
+
+// Double-click on the model selects the material under the cursor
+const raycaster = new THREE.Raycaster();
+renderer.domElement.addEventListener('dblclick', e => {
+  if (!model || !matList.length) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  raycaster.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+  for (const h of raycaster.intersectObject(modelRoot, true)) {
+    if (!h.object.isMesh) continue;
+    let m = origMats.get(h.object);
+    if (Array.isArray(m)) m = m[h.face && h.face.materialIndex !== undefined ? h.face.materialIndex : 0];
+    const i = matList.indexOf(m); if (i < 0) continue;
+    $('#matSel').value = String(i); refreshMaterialUI(); $('#matSec').open = true;
+    $('#matSec').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    toast(`Material: ${m.name || 'Material ' + (i + 1)}`);
+    return;
+  }
+});
+
+/* ---------- Animations ---------- */
+function setupAnimations(obj, anims) {
+  clips = anims || [];
+  const sec = $('#animSec'), sel = $('#clipSel');
+  sec.hidden = !clips.length;
+  if (!clips.length) return;
+  mixer = new THREE.AnimationMixer(obj);
+  sel.innerHTML = clips.map((c, i) => `<option value="${i}">${c.name || 'Clip ' + (i + 1)} (${c.duration.toFixed(1)} s)</option>`).join('');
+  playClip(0);
+}
+function playClip(i) {
+  if (!mixer) return;
+  if (currentAction) currentAction.stop();
+  currentAction = mixer.clipAction(clips[i]); currentAction.reset().play();
+  playing = true; currentAction.paused = false; $('#btnPlay').textContent = 'Pause';
+}
+
+/* ---------- Statistiques ---------- */
+function fmt(n) { return n.toLocaleString('en-US'); }
+function updateStats(size) {
+  let tris = 0, verts = 0, meshes = 0; const mats = new Set(), texs = new Set();
+  model.traverse(o => {
+    if (!(o.isMesh || o.isPoints)) return;
+    meshes++;
+    const g = origGeos.get(o) || o.geometry, n = g.attributes.position ? g.attributes.position.count : 0;
+    verts += n; if (o.isMesh) tris += (g.index ? g.index.count : n) / 3;
+    const m = origMats.get(o) || o.material;
+    (Array.isArray(m) ? m : [m]).forEach(x => { if (!x) return; mats.add(x);
+      for (const k in x) if (x[k] && x[k].isTexture) texs.add(x[k]); });
+  });
+  const d = v => +v.toPrecision(4);
+  $('#stats').innerHTML = [
+    ['Triangles', fmt(Math.round(tris))], ['Vertices', fmt(verts)], ['Objects', meshes],
+    ['Materials', mats.size], ['Textures', texs.size], ['Animations', clips.length],
+    ['Dimensions', `${d(size.x)} × ${d(size.y)} × ${d(size.z)}`],
+  ].map(([a, b]) => `<span>${a}</span><span>${b}</span>`).join('');
+}
+
+/* ---------- Capture & video ---------- */
+const baseName = () => ($('#title .name').textContent || 'asset').trim().replace(/[^\w\-]+/g, '_');
+
+// Background + WebGL render + title composited into a 2D canvas (call right after renderer.render)
+function composite(ctx, w, h, { title = false, opaque = false, k = 1 } = {}) {
+  ctx.clearRect(0, 0, w, h);
+  if (bgMode === 'gradient' || (opaque && bgMode === 'transparent')) {
+    const cx = w * 0.5, cy = h * 0.4, r = Math.hypot(Math.max(cx, w - cx), Math.max(cy, h - cy));
+    const gr = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    gr.addColorStop(0, $('#bg1').value); gr.addColorStop(1, $('#bg2').value);
+    ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h);
+  }
+  drawDown(ctx, renderer.domElement, w, h);
+  if (title) {
+    ctx.save();
+    ctx.fillStyle = '#fff'; ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 12 * k;
+    ctx.font = `650 ${30 * k}px system-ui, sans-serif`;
+    ctx.fillText($('#title .name').textContent, 32 * k, h - 52 * k);
+    ctx.fillStyle = '#c7cbd2'; ctx.font = `${15 * k}px system-ui, sans-serif`;
+    ctx.fillText($('#title .sub').textContent, 32 * k, h - 28 * k);
+    ctx.restore();
+  }
+}
+const titleVisible = () => !$('#title').classList.contains('hidden');
+
+// File name typed by the user (extension added), or the automatic one
+function fileName(inputId, auto, ext) {
+  const v = ($('#' + inputId).value || '').trim().replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[\\/:*?"<>|]+/g, '_');
+  return (v || auto) + '.' + ext;
+}
+// "Save as": the browser's save dialog (Chrome / Edge). Returns a file handle, null if cancelled,
+// undefined when the dialog isn't available here (then the normal save is used)
+async function pickSaveHandle(suggestedName, mime, ext) {
+  if (!window.showSaveFilePicker) return undefined;
+  try {
+    return await window.showSaveFilePicker({ suggestedName, types: [{ description: ext.toUpperCase() + ' file', accept: { [mime]: ['.' + ext] } }] });
+  } catch (e) { return e && e.name === 'AbortError' ? null : undefined; }
+}
+async function writeToHandle(handle, blob) {
+  try { const w = await handle.createWritable(); await w.write(blob); await w.close(); toast(`Saved as ${handle.name}`); return true; }
+  catch (e) { console.error(e); toast(`Couldn't write ${handle.name}, saving the normal way instead`); return false; }
+}
+
+// Supersampling: the render is made larger than the output, then reduced in halving steps (clean edges, no aliasing)
+const _downCanvases = [];
+function drawDown(ctx, src, w, h) {
+  let s = src, i = 0;
+  while (s.width / 2 >= w && s.height / 2 >= h) {
+    const c = _downCanvases[i] || (_downCanvases[i] = document.createElement('canvas'));
+    const cw = Math.ceil(s.width / 2), ch = Math.ceil(s.height / 2);
+    if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+    const g = c.getContext('2d'); g.clearRect(0, 0, cw, ch); g.imageSmoothingQuality = 'high';
+    g.drawImage(s, 0, 0, cw, ch); s = c; i++;
+  }
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(s, 0, 0, w, h);
+}
+function setShadowQuality(size) {
+  if (keyLight.shadow.mapSize.x === size) return;
+  keyLight.shadow.mapSize.set(size, size);
+  if (keyLight.shadow.map) { keyLight.shadow.map.dispose(); keyLight.shadow.map = null; }
+}
+// Largest supersampling factor the GPU can take for this output size
+function safeSupersampling(W, H, wanted) {
+  const maxDim = Math.min(renderer.capabilities.maxTextureSize, 16384);
+  let ss = Math.max(1, Math.min(wanted, Math.floor(maxDim / Math.max(W, H))));
+  while (ss > 1 && W * H * ss * ss > 67e6) ss--;
+  return ss;
+}
+
+function screenshot(handle) {
+  if (rec) return;
+  const scale = +$('#shotScale').value, q = +$('#shotQuality').value;
+  const w = stage.clientWidth, h = stage.clientHeight, pr = renderer.getPixelRatio();
+  const W = Math.round(w * scale), H = Math.round(h * scale), ss = safeSupersampling(W, H, q);
+  if (q > 1) setShadowQuality(4096);
+  renderer.setPixelRatio(scale * ss); renderer.setSize(w, h, false);
+  renderer.render(scene, camera);
+  const out = document.createElement('canvas'); out.width = W; out.height = H;
+  composite(out.getContext('2d'), W, H, { title: $('#shotTitle').checked && titleVisible(), k: W / w });
+  renderer.setPixelRatio(pr); renderer.setSize(w, h, false); setShadowQuality(2048);
+  out.toBlob(b => saveFile(b, fileName('shotName', `${baseName()}_${W}x${H}`, 'png'),
+    `Screenshot saved (${W}×${H}${ss > 1 ? `, ${ss}× supersampled` : ''})`, handle), 'image/png');
+}
+
+/* Turntable video: one full 360° turn.
+   Main path: rendered frame by frame (WebCodecs H.264 + MP4 muxer), so no frame is ever dropped,
+   supersampling is possible and the loop is seamless. Fallback: real-time MediaRecorder. */
+let rec = null, muxerModule = null;
+function pickMime() {
+  if (!window.MediaRecorder) return null;
+  return ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1', 'video/mp4',
+          'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+    .find(t => MediaRecorder.isTypeSupported(t)) || null;
+}
+const videoBitrate = (W, H, fps, q) => Math.round(W * H * fps * ({ 1: 0.15, 2: 0.25, 3: 0.4 }[q] || 0.25));
+async function pickEncoder(W, H, fps, bitrate) {
+  if (!window.VideoEncoder || !window.VideoFrame) return null;
+  for (const codec of ['avc1.640034', 'avc1.640033', 'avc1.64002A', 'avc1.4D0034', 'avc1.42003E']) {
+    const cfg = { codec, width: W, height: H, bitrate, framerate: fps, latencyMode: 'quality', avc: { format: 'avc' } };
+    try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) return cfg; } catch (e) { /* try the next profile */ }
+  }
+  return null;
+}
+function loadMuxer() { if (!muxerModule) muxerModule = import('mp4-muxer').catch(() => null); return muxerModule; }
+
+function beginCapture(W, H, ss) {
+  const saved = { pr: renderer.getPixelRatio(), pos: camera.position.clone(), rot: modelRoot.rotation.y, tt: $('#ttChk').checked };
+  const fitOld = fitDistance(); // keep the on-screen framing, adapted to the new aspect ratio
+  renderer.setPixelRatio(ss); renderer.setSize(W, H, false);
+  camera.aspect = W / H; camera.updateProjectionMatrix();
+  const off = camera.position.clone().sub(controls.target);
+  camera.position.copy(controls.target).addScaledVector(off, fitDistance() / fitOld);
+  camAnim = null; controls.enabled = false; $('#ttChk').checked = false;
+  stage.classList.add('recording'); document.body.classList.add('rec');
+  $('#btnRec').classList.add('on'); $('#btnRecAs').disabled = true;
+  return saved;
+}
+function endCapture(saved) {
+  modelRoot.rotation.y = saved.rot; renderer.setPixelRatio(saved.pr); camera.position.copy(saved.pos);
+  controls.enabled = true; $('#ttChk').checked = saved.tt; setShadowQuality(2048);
+  stage.classList.remove('recording'); document.body.classList.remove('rec');
+  $('#btnRec').classList.remove('on'); $('#btnRec').textContent = 'Record (R)'; $('#btnRecAs').disabled = false;
+  rec = null; resize();
+}
+
+function toggleRecording() { rec ? stopRecording(true) : startRecording(); }
+async function startRecording(handle) {
+  if (rec) return;
+  if (!model) { toast('Load an asset first'); return; }
+  const [W, H] = $('#vidFmt').value.split('x').map(Number), fps = +$('#vidFps').value, q = +$('#vidQuality').value;
+  const bitrate = videoBitrate(W, H, fps, q);
+  rec = { live: false, starting: true, cancelled: false, stopping: false };
+  const [cfg, mux] = await Promise.all([pickEncoder(W, H, fps, bitrate), loadMuxer()]);
+  rec = null;
+  if (cfg && mux) return recordFrames(handle, { W, H, fps, q, cfg, mux });
+  // Fallback: real-time recording (no supersampling)
+  const mime = pickMime();
+  if (!mime) { toast("This browser can't record video. Try Chrome or Edge."); return; }
+  const saved = beginCapture(W, H, 1);
+  const out = document.createElement('canvas'); out.width = W; out.height = H;
+  const recorder = new MediaRecorder(out.captureStream(fps), { mimeType: mime, videoBitsPerSecond: bitrate });
+  const chunks = [];
+  recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  recorder.onstop = () => finishRecording(chunks);
+  rec = { live: true, handle, out, ctx: out.getContext('2d'), recorder, t: 0, dur: +$('#vidDur').value, dir: +$('#vidDir').value,
+          saved, mime, W, H, fps, title: $('#vidTitle').checked && titleVisible(), cancelled: false, stopping: false };
+  recorder.start(250);
+}
+
+async function recordFrames(handle, { W, H, fps, q, cfg, mux }) {
+  const ss = safeSupersampling(W, H, q);
+  if (q >= 2) setShadowQuality(4096);
+  const dur = +$('#vidDur').value, dir = +$('#vidDir').value, frames = Math.round(dur * fps);
+  const saved = beginCapture(W, H, ss);
+  const out = document.createElement('canvas'); out.width = W; out.height = H;
+  const ctx = out.getContext('2d'), title = $('#vidTitle').checked && titleVisible(), k = Math.min(W, H) / 700;
+  const muxer = new mux.Muxer({ target: new mux.ArrayBufferTarget(), video: { codec: 'avc', width: W, height: H, frameRate: fps }, fastStart: 'in-memory' });
+  let encErr = null;
+  const encoder = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: e => { encErr = e; } });
+  rec = { live: false, cancelled: false, stopping: false };
+  try {
+    encoder.configure(cfg);
+    for (let i = 0; i < frames && !rec.cancelled && !encErr; i++) {
+      // i / frames (not i / (frames - 1)): the last frame leads straight back into the first, so the video loops seamlessly
+      modelRoot.rotation.y = saved.rot + dir * Math.PI * 2 * i / frames;
+      if (mixer && playing && i) mixer.update(1 / fps);
+      controls.update(); renderer.render(scene, camera);
+      composite(ctx, W, H, { title, opaque: true, k });
+      const frame = new VideoFrame(out, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) });
+      encoder.encode(frame, { keyFrame: i % (fps * 2) === 0 }); frame.close();
+      $('#btnRec').textContent = `Stop (${Math.round((i + 1) / frames * 100)}%)`;
+      while (encoder.encodeQueueSize > 2 && !encErr) await new Promise(r => setTimeout(r, 1));
+      await new Promise(r => setTimeout(r, 0)); // let the page breathe
+    }
+    if (!rec.cancelled && !encErr) await encoder.flush();
+  } catch (e) { encErr = encErr || e; }
+  const cancelled = rec.cancelled;
+  try { encoder.close(); } catch (e) { /* already closed */ }
+  endCapture(saved);
+  if (cancelled) { toast('Recording cancelled'); return; }
+  if (encErr) { console.error(encErr); toast('Video encoding failed. Try a lower quality or a smaller format.'); return; }
+  muxer.finalize();
+  saveFile(new Blob([muxer.target.buffer], { type: 'video/mp4' }), fileName('vidName', `${baseName()}_turntable_${W}x${H}`, 'mp4'),
+    `Video saved (MP4, ${W}×${H}, ${fps} fps, ${dur} s${ss > 1 ? `, ${ss}× supersampled` : ''})`, handle);
+}
+
+function stopRecording(cancel) {
+  if (!rec || rec.stopping) return;
+  if (!rec.live) { rec.cancelled = true; return; }
+  rec.stopping = true; rec.cancelled = cancel; rec.recorder.stop();
+}
+function finishRecording(chunks) {
+  const r = rec;
+  endCapture(r.saved);
+  if (r.cancelled) { toast('Recording cancelled'); return; }
+  const ext = r.mime.startsWith('video/mp4') ? 'mp4' : 'webm';
+  saveFile(new Blob(chunks, { type: r.mime.split(';')[0] }), fileName('vidName', `${baseName()}_turntable_${r.W}x${r.H}`, ext),
+    `Video saved (${ext.toUpperCase()}, ${r.W}×${r.H}, ${r.dur} s)`, r.handle);
+}
+
+async function saveFile(blob, filename, msg, handle) {
+  if (handle && await writeToHandle(handle, blob)) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = filename;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast(msg);
+}
+
+/* ---------- UI ---------- */
+let toastT;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
+function showLoader(v) { $('#loader').classList.toggle('show', v); }
+
+function bindRange(id, fn, fmtV = v => (+v).toFixed(2)) {
+  const el = $('#' + id), out = $('#' + id + 'V');
+  const upd = () => { fn(+el.value); if (out) out.textContent = fmtV(el.value); };
+  el.addEventListener('input', upd); upd();
+}
+bindRange('envInt', v => scene.environmentIntensity = v);
+bindRange('envRot', v => { const r = THREE.MathUtils.degToRad(v); scene.environmentRotation.y = r; scene.backgroundRotation.y = r; updateKeyLight(); }, v => v + '°');
+bindRange('keyInt', v => keyLight.intensity = v, v => (+v).toFixed(1));
+bindRange('expo', v => renderer.toneMappingExposure = v);
+bindRange('bgBlur', v => scene.backgroundBlurriness = v);
+bindRange('shadowOp', v => ground.material.opacity = v);
+bindRange('ttSpeed', () => {}, v => v + '°/s');
+bindRange('fov', v => { camera.fov = v; camera.updateProjectionMatrix(); }, v => v + '°');
+bindRange('animSpeed', v => { if (mixer) mixer.timeScale = v; });
+
+$('#envSel').onchange = e => setEnvPreset(e.target.value);
+const TM = { aces: THREE.ACESFilmicToneMapping, agx: THREE.AgXToneMapping, neutral: THREE.NeutralToneMapping, none: THREE.NoToneMapping };
+$('#tmSel').onchange = e => { renderer.toneMapping = TM[e.target.value]; };
+$('#modes').onclick = e => { const b = e.target.closest('button'); if (!b) return;
+  setViewMode(b.dataset.mode); };
+function setViewMode(m) {
+  viewMode = m; document.querySelectorAll('#modes button').forEach(x => x.classList.toggle('on', x.dataset.mode === m));
+  // Building quads takes a moment on dense meshes: show the spinner first
+  if (QUAD_MODES[m] && model) { showLoader(true); setTimeout(() => { applyViewMode(); showLoader(false); }, 30); }
+  else applyViewMode();
+}
+$('#bgModes').onclick = e => { const b = e.target.closest('button'); if (!b) return;
+  bgMode = b.dataset.bg; document.querySelectorAll('#bgModes button').forEach(x => x.classList.toggle('on', x === b)); applyBackground(); };
+$('#bg1').oninput = $('#bg2').oninput = applyBackground;
+$('#shadowChk').onchange = e => { ground.visible = e.target.checked; };
+$('#gridChk').onchange = e => { if (grid) grid.visible = e.target.checked; };
+document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => frame(b.dataset.view));
+$('#btnFrame').onclick = () => frame();
+$('#clipSel').onchange = e => playClip(+e.target.value);
+$('#btnPlay').onclick = () => { if (!currentAction) return; playing = !playing; currentAction.paused = !playing; $('#btnPlay').textContent = playing ? 'Pause' : 'Play'; };
+$('#titleChk').onchange = e => { if (model) $('#title').classList.toggle('hidden', !e.target.checked); };
+$('#btnShot').onclick = () => screenshot();
+$('#btnShotAs').onclick = async () => {
+  if (rec) return;
+  const k = +$('#shotScale').value, w = Math.round(stage.clientWidth * k), h = Math.round(stage.clientHeight * k);
+  const handle = await pickSaveHandle(fileName('shotName', `${baseName()}_${w}x${h}`, 'png'), 'image/png', 'png');
+  if (handle !== null) screenshot(handle || undefined);
+};
+$('#btnRecAs').onclick = async () => {
+  if (rec) return;
+  if (!model) { toast('Load an asset first'); return; }
+  const mime = pickMime();
+  if (!mime) { toast("This browser can't record video. Try Chrome or Edge."); return; }
+  const ext = window.VideoEncoder || mime.startsWith('video/mp4') ? 'mp4' : 'webm', [W, H] = $('#vidFmt').value.split('x');
+  const handle = await pickSaveHandle(fileName('vidName', `${baseName()}_turntable_${W}x${H}`, ext), ext === 'mp4' ? 'video/mp4' : 'video/webm', ext);
+  if (handle !== null) startRecording(handle || undefined);
+};
+$('#btnRec').onclick = toggleRecording;
+const openPicker = () => $('#fileInput').click();
+$('#btnOpen').onclick = $('#dropOpen').onclick = openPicker;
+$('#btnDemo').onclick = $('#dropDemo').onclick = loadDemo;
+$('#fileInput').onchange = e => { if (e.target.files.length) loadFiles(e.target.files); e.target.value = ''; };
+function togglePresent() {
+  const on = document.body.classList.toggle('presenting');
+  if (on) toast("Presentation mode: press H to show the interface");
+  setTimeout(resize, 0);
+}
+$('#btnPresent').onclick = togglePresent;
+$('#btnFull').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+
+// Glisser-déposer
+let dragDepth = 0;
+addEventListener('dragenter', e => { e.preventDefault(); dragDepth++; document.body.classList.add('dragging'); });
+addEventListener('dragleave', e => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', async e => {
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
+  loadFiles(await filesFromDrop(e.dataTransfer));
+});
+
+// Raccourcis clavier
+addEventListener('keydown', e => {
+  if (e.target.isContentEditable || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) {
+    if (e.key === 'Enter' && e.target.isContentEditable) { e.preventDefault(); e.target.blur(); }
+    return;
+  }
+  const k = e.key.toLowerCase();
+  if (k === 'h') togglePresent();
+  else if (k === 'f') frame();
+  else if (k === 'p') screenshot();
+  else if (k === 'r') toggleRecording();
+  else if (k === 'q') setViewMode(viewMode === 'quad' ? 'lit' : 'quad');
+  else if (k === 'escape' && rec) stopRecording(true);
+  else if (k === 'o') openPicker();
+  else if (k === ' ') { e.preventDefault(); const c = $('#ttChk'); c.checked = !c.checked; }
+  else if ('123456'.includes(k) && k) frame(Object.keys(VIEWS)[+k - 1]);
+  else if (k === 'escape' && document.body.classList.contains('presenting')) togglePresent();
+});
+
+/* ---------- Boucle ---------- */
+function resize() {
+  if (rec) return; // size is locked while recording
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(stage);
+resize();
+applyBackground();
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.1);
+  if (rec && !rec.live) return; // frame-by-frame video render in progress
+  if (rec && rec.live) {
+    rec.t = Math.min(rec.t + dt, rec.dur);
+    modelRoot.rotation.y = rec.saved.rot + rec.dir * Math.PI * 2 * rec.t / rec.dur;
+  } else if ($('#ttChk').checked && model) modelRoot.rotation.y += THREE.MathUtils.degToRad(+$('#ttSpeed').value) * dt;
+  if (mixer && playing) mixer.update(dt);
+  if (camAnim) {
+    camAnim.t += dt; const k = Math.min(1, camAnim.t / camAnim.d), e = 1 - Math.pow(1 - k, 3);
+    camera.position.lerpVectors(camAnim.p0, camAnim.p1, e);
+    controls.target.lerpVectors(camAnim.t0, camAnim.t1, e);
+    if (k === 1) camAnim = null;
+  }
+  controls.update();
+  renderer.render(scene, camera);
+  if (rec && rec.live && !rec.stopping) {
+    composite(rec.ctx, rec.W, rec.H, { title: rec.title, opaque: true, k: Math.min(rec.W, rec.H) / 700 });
+    $('#btnRec').textContent = `Stop recording (${Math.round(rec.t / rec.dur * 100)}%)`;
+    if (rec.t >= rec.dur) stopRecording(false);
+  }
+});
+</script>
+</body>
+</html>
